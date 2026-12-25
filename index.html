@@ -31,6 +31,7 @@
     font-family: inherit; color: var(--ink); background: var(--panel);
     border: 2px solid var(--muted); border-radius: 10px; cursor: pointer; }
   button.primary { background: var(--gold); color: #2a1d00; border-color: var(--gold); }
+  button.leave { margin-top: 28px; background: none; border-color: transparent; color: var(--muted); }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .or { text-align: center; color: var(--muted); margin: 28px 0 0; }
 
@@ -83,6 +84,7 @@
     <ul id="plist"></ul>
     <p id="hint" class="muted"></p>
     <button id="start" class="primary" hidden>Start game</button>
+    <button class="leave">Leave room</button>
   </section>
 
   <!-- GAME: your secret chit -->
@@ -93,6 +95,7 @@
       <div class="face" hidden><b id="rm"></b><small id="re"></small></div>
     </div>
     <ul id="scores"></ul>
+    <button class="leave">Leave room</button>
   </section>
 
 </main>
@@ -171,6 +174,21 @@ $('start').onclick = async () => {
   const { error } = await sb.rpc('start_game', { p_room: room.id });
   if (error) say(error.message);
 };
+// Forget the current room on this device and go back to the first screen.
+function goHome(msg) {
+  if (channel) sb.removeChannel(channel);
+  channel = null; room = null; players = []; myRole = null;
+  history.replaceState(null, '', location.pathname);   // drop ?room=... from the address
+  $('code').value = '';
+  show('home');
+  if (msg) say(msg);
+}
+for (const b of document.querySelectorAll('.leave')) b.onclick = async () => {
+  if (room.phase !== 'lobby' && !confirm('Leaving ends the game for everyone. Leave anyway?')) return;
+  const { error } = await sb.rpc('leave_room', { p_room: room.id });
+  if (error) return say(error.message);
+  goHome();
+};
 $('codebtn').onclick = async () => {
   const link = location.origin + location.pathname + '?room=' + room.code;
   try { await navigator.clipboard.writeText(link); say('Invite link copied.'); }
@@ -195,6 +213,7 @@ async function refresh() {
     sb.from('players').select('user_id,name,score').eq('room_id', room.id).order('name'),
     sb.from('secret_cards').select('role').eq('room_id', room.id).maybeSingle(), // only my own row comes back
   ]);
+  if (r.error && r.error.code === 'PGRST116') return goHome('You are no longer in that room.');
   if (r.data) room = r.data;
   players = p.data || [];
   myRole = c.data ? c.data.role : null;
@@ -206,6 +225,7 @@ function listOf(ul, texts) {
   ul.replaceChildren(...texts.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
 }
 function render() {
+  if (room.phase === 'finished') return goHome('The game was ended.');
   if (room.phase === 'lobby') {
     show('lobby');
     $('codebtn').textContent = room.code;
